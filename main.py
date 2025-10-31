@@ -1,6 +1,7 @@
 import pygame
 import random
 import math
+from pygame import mixer
 #NOTE: EQUATION for the distance between two points (used for collision detection)
 # distance = sqrt((x2 - x1)^2 + (y2 - y1)^2)
 
@@ -8,9 +9,12 @@ import math
 # Initialize Pygame
 pygame.init()
 
-# background image
+# background setup
 background = pygame.image.load('background.jpg')
 scaled_background = pygame.transform.scale(background, (800, 600))
+
+mixer.music.load('background.wav')
+mixer.music.play(-1)  # Play the background music on a loop
 
 # Set up display
 screen = pygame.display.set_mode((800, 600))
@@ -26,14 +30,47 @@ player_img = pygame.image.load('spaceship.png')
 player_x = 370
 player_y = 520
 player_change = 0
+
 score = 0
+score_font = pygame.font.Font('freesansbold.ttf', 32)
+#NOTE: this is the only free font that comes with pygame, you can download and you other fonts and use them by providing the file path instead (make sure it is a .ttf file)
+score_x = 10
+score_y = 10
+def show_score(): #render needs 1- the text 2- antialiasing(True/False) 3- color(RGB)
+    score_display = score_font.render("Score : " + str(score), True, (255, 255, 255))
+    screen.blit(score_display, (score_x, score_y))
 
 # Enemy setup
-enemy_img = pygame.image.load('alien.png')
-enemy_x = random.randint(0, 800 - 64)
-enemy_y = random.randint(0, 150)
-enemy_x_change = 0.08
-enemy_y_change = 20
+class Enemy:
+    def __init__(self, x, y, ):
+        self.img = pygame.image.load('alien.png')
+        self.x = x
+        self.y = y
+        self.x_change = 0.08
+        self.y_change = 20  
+    
+    def draw(self):
+        screen.blit(self.img, (self.x, self.y))
+
+    def move(self):
+        self.x += self.x_change
+        if self.x <= 0:
+            self.x_change = 0.08
+            self.y += self.y_change
+        elif self.x >= 736:
+            self.x_change = -0.08
+            self.y += self.y_change
+
+    def loss_condition(self):
+        if self.y > 440:
+            return True
+        return False
+
+enemies = []
+for i in range(6):
+    enemy_x = random.randint(0, 800 - 64)
+    enemy_y = random.randint(0, 150)
+    enemies.append(Enemy(enemy_x, enemy_y))
 
 # Bullet Setup
 bullet_img = pygame.image.load('bullet.png')
@@ -43,12 +80,10 @@ bullet_y = player_y + 10
 bullet_y_change = -0.3
 bullet_state = "ready"  # "ready" - You can't see the bullet on the screen; "fire" - The bullet is currently moving
 
-# Functions to draw the player and enemy on the screen
+# Function to draw the player on the screen
 def player():
     screen.blit(player_img, (player_x, player_y))
 
-def enemy():
-    screen.blit(enemy_img, (enemy_x, enemy_y))
 
 # Shoot bullet function
 def shoot_bullet():
@@ -57,10 +92,11 @@ def shoot_bullet():
     screen.blit(rotated_bullet, (bullet_x, bullet_y))
 
 def is_collision():
-    distance = math.sqrt((enemy_x - bullet_x) ** 2 + (enemy_y - bullet_y) ** 2) 
-    if distance < 27:
-        return True
-    return False
+    for i, enemy in enumerate(enemies):
+        distance = math.sqrt((enemy.x - bullet_x) ** 2 + (enemy.y - bullet_y) ** 2) 
+        if distance < 27:
+            return True, i
+    return False, 0
 
 # Game main loop
 running = True
@@ -83,6 +119,7 @@ while running:
                     # Get the current x coordinate of the spaceship
                     bullet_x = player_x
                     shoot_bullet()
+                    mixer.Sound('laser.wav').play()
         if event.type == pygame.KEYUP:
             if event.key == pygame.K_LEFT or event.key == pygame.K_RIGHT:
                 player_change = 0  # Stop movement when key is released
@@ -94,23 +131,27 @@ while running:
     screen.blit(scaled_background, (0, 0)) #Causes loop to run slower because it has to render the image ever time
     # You can make an item move continuously increasing or decreasing its position each frame
     player_y -= 0  # Example of continuous movement (currently does nothing)
+    
+    show_score()
+
+    # move enemys
+    for enemy in enemies:
+        enemy.move()
+        if enemy.loss_condition():
+            enemies = []
+            #create game over text
+            game_over_font = pygame.font.Font('freesansbold.ttf', 64)
+            game_over_text = game_over_font.render("GAME OVER", True, (255, 255, 255))
+            screen.blit(game_over_text, (200, 250))
+            pygame.display.flip()
+
+    # Update player position
     player_x += player_change
-    enemy_x += enemy_x_change
     # Boundary checking for player
     if player_x <= 0:
         player_x = 0
     elif player_x >= 736:
         player_x = 736
-
-    # Boundary checking for enemy
-    if enemy_x <= 0:
-        enemy_x = 0
-        enemy_x_change = 0.1
-        enemy_y += enemy_y_change
-    elif enemy_x >= 800-64:
-        enemy_x = 800-64
-        enemy_x_change = -0.1
-        enemy_y += enemy_y_change
 
     # Bullet movement
     if bullet_y <= 0:
@@ -121,15 +162,22 @@ while running:
         bullet_y += bullet_y_change
 
     # collision detection
-    if is_collision():
+    hit, enemy_index = is_collision()
+    if hit:
+        mixer.Sound('explosion.wav').play()
         bullet_y = player_y + 10
         bullet_state = "ready"
-        enemy_x = random.randint(0, 800 - 64)
-        enemy_y = random.randint(0, 150)
+        enemies.pop(enemy_index)
+        if enemies == []:
+            for i in range(6):
+                enemy_x = random.randint(0, 800 - 64)
+                enemy_y = random.randint(0, 150)
+                enemies.append(Enemy(enemy_x, enemy_y))
         score += 1
     
     player()
-    enemy()
+    for enemy in enemies:
+        enemy.draw()
 
     # Update the display
     pygame.display.flip()
